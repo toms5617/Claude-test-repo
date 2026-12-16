@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Tidemerge</title>
+<meta name="claude:search" content="Tidemerge is a sliding number puzzle game for phones and desktops. Swipe or use arrow keys to slide tiles across a 4×4 board; matching numbers merge and double, aiming for the 2048 tile. It has a deep-sea teal housing with warm coral and gold tiles, score, best score and undo. A merge puzzle in the style of 2048 tile games.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d7efeb,#062a33);--ink:light-dark(#06323c,#e6f6f3);--case:#0b4d5c;--well:#0e6070;--cell:rgba(255,255,255,.09);--acc:#ff5d73;--g:clamp(8px,2.4vw,12px)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Fredoka,system-ui,sans-serif;overflow:hidden;display:flex;justify-content:center;align-items:center;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
+main{width:min(100%,460px);display:flex;flex-direction:column;gap:14px}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(34px,10vw,48px);line-height:1.05;font-weight:700;flex:1;letter-spacing:-.01em}
+.stat{background:var(--case);color:#e6f6f3;border-radius:12px;padding:6px 14px;text-align:center;min-width:76px}
+.stat b{display:block;font-size:22px;line-height:1.1}
+.stat span{font-size:13px;opacity:.75}
+.bar{display:flex;gap:10px;align-items:center}
+.bar p{margin:0;flex:1;font-size:15px;opacity:.8}
+button{font:600 16px Fredoka,system-ui,sans-serif;border:0;border-radius:12px;min-height:44px;padding:0 18px;background:var(--acc);color:#fff;cursor:pointer}
+button.alt{background:var(--case);color:#e6f6f3}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#board{position:relative;aspect-ratio:1;background:var(--case);border-radius:18px;padding:var(--g);touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 10px 0 #073845,0 18px 40px rgba(0,0,0,.25)}
+.cells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--g);height:100%}
+.cells div{background:var(--cell);border-radius:10px}
+#tiles{position:absolute;inset:var(--g)}
+.t{position:absolute;top:0;left:0;width:calc((100% - 3*var(--g))/4);height:calc((100% - 3*var(--g))/4);transform:translate(calc(var(--c)*(100% + var(--g))),calc(var(--r)*(100% + var(--g))));transition:transform .11s ease-in-out;z-index:1}
+.t i{display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:10px;font-style:normal;font-weight:700;font-size:var(--fs,clamp(26px,9vw,44px));background:var(--tb);color:var(--tc);box-shadow:inset 0 -4px 0 rgba(0,0,0,.14)}
+.t.new i{animation:appear .16s ease .08s backwards}
+.t.pop{z-index:2}.t.pop i{animation:pop .16s ease}
+.t.dead{z-index:0}
+@keyframes appear{from{transform:scale(0)}}
+@keyframes pop{50%{transform:scale(1.14)}}
+#ov{position:absolute;inset:0;border-radius:18px;background:rgba(6,42,51,.82);color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:20px;z-index:5}
+#ov.on{display:flex}
+#ov h2{margin:0;font-size:clamp(32px,9vw,44px);line-height:1.05}
+#ov div{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.help{font-size:14px;opacity:.7;text-align:center;margin:4px 0 0}
+@media(prefers-reduced-motion:reduce){.t{transition:none}.t i{animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Tidemerge</h1>
+    <div class="stat"><span>Score</span><b id="score">0</b></div>
+    <div class="stat"><span>Best</span><b id="best">0</b></div>
+  </header>
+  <div class="bar">
+    <p>Merge the tides — reach <b>2048</b>.</p>
+    <button class="alt" id="undo" disabled>Undo</button>
+    <button id="new">New</button>
+  </div>
+  <div id="board">
+    <div class="cells"></div>
+    <div id="tiles"></div>
+    <div id="ov"><h2 id="ovt"></h2><div id="ovb"></div></div>
+  </div>
+  <p class="help">Swipe on the board, or use arrow keys / WASD.</p>
+</main>
+<script>
+{
+const N=4,$=i=>document.getElementById(i);
+const COL={2:['#f4ead5','#3b3226'],4:['#efdcb0','#3b3226'],8:['#ffb86b','#fff'],16:['#ff9157','#fff'],32:['#ff6b57','#fff'],64:['#f2445b','#fff'],128:['#ffd23f','#3b3226'],256:['#ffc300','#3b3226'],512:['#2ec4b6','#fff'],1024:['#1b9aaa','#fff'],2048:['#ff2e7e','#fff']};
+let tiles=[],score=0,best=0,won=false,keep=false,hist=[],nid=1,timer=null;
+const tl=$('tiles'),els=new Map();
+document.querySelector('.cells').innerHTML='<div></div>'.repeat(16);
+
+const live=()=>tiles.filter(t=>!t.dead);
+const at=(r,c)=>tiles.find(t=>!t.dead&&t.r===r&&t.c===c);
+const pos=(d,i,j)=>d===0?[j,i]:d===2?[N-1-j,i]:d===3?[i,j]:[i,N-1-j];
+
+function spawn(){
+  const e=[];for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(!at(r,c))e.push([r,c]);
+  if(!e.length)return;
+  const [r,c]=e[Math.random()*e.length|0];
+  tiles.push({id:nid++,v:Math.random()<.9?2:4,r,c,isNew:1});
+}
+function flush(){
+  clearTimeout(timer);
+  tiles=live();
+  tiles.forEach(t=>{if(t.nv){t.v=t.nv;delete t.nv}});
+}
+function plain(){return live().map(t=>({v:t.nv||t.v,r:t.r,c:t.c}))}
+function canMove(){
+  if(live().length<N*N)return true;
+  for(let r=0;r<N;r++)for(let c=0;c<N;c++){const v=at(r,c).v;if((c<N-1&&at(r,c+1).v===v)||(r<N-1&&at(r+1,c).v===v))return true}
+  return false;
+}
+function move(d){
+  if($('ov').classList.contains('on'))return;
+  flush();
+  const before={tiles:plain(),score,won,keep};
+  tiles.forEach(t=>{t.isNew=0;t.pop=0});
+  let moved=false;
+  for(let i=0;i<N;i++){
+    const line=[];for(let j=0;j<N;j++){const t=at(...pos(d,i,j));if(t)line.push(t)}
+    let k=0,last=null;
+    for(const t of line){
+      if(last&&!last.nv&&last.v===t.v){
+        [t.r,t.c]=pos(d,i,k-1);t.dead=1;last.nv=last.v*2;last.pop=1;score+=last.nv;moved=true;
+      }else{
+        const [r,c]=pos(d,i,k);if(t.r!==r||t.c!==c)moved=true;t.r=r;t.c=c;last=t;k++;
+      }
+    }
+  }
+  if(!moved)return;
+  hist.push(before);if(hist.length>30)hist.shift();
+  spawn();
+  if(score>best)best=score;
+  render();
+  timer=setTimeout(()=>{flush();render();check()},120);
+}
+function check(){
+  if(!won&&live().some(t=>t.v>=2048)){won=true;show('You made 2048!',[['Keep going',()=>{keep=true;hide();save()}],['New game',reset]]);}
+  else if(!canMove())show('No more moves',[['Undo',undo],['Try again',reset]]);
+  save();
+}
+function show(t,btns){
+  $('ovt').textContent=t;const b=$('ovb');b.innerHTML='';
+  btns.forEach(([l,f],i)=>{const x=document.createElement('button');x.textContent=l;if(i===0&&btns.length>1)x.className='alt';x.onclick=f;b.appendChild(x)});
+  $('ov').classList.add('on');
+}
+function hide(){$('ov').classList.remove('on')}
+function render(){
+  const seen=new Set();
+  for(const t of tiles){
+    seen.add(t.id);
+    let el=els.get(t.id);
+    if(!el){el=document.createElement('div');el.innerHTML='<i></i>';tl.appendChild(el);els.set(t.id,el)}
+    const v=t.v;
+    const [b,c]=COL[v]||['#0b3c49','#fff'];
+    el.className='t'+(t.isNew?' new':'')+(t.pop&&!t.nv?' pop':'')+(t.dead?' dead':'');
+    el.style.cssText=`--r:${t.r};--c:${t.c};--tb:${b};--tc:${c}${v>=1024?';--fs:clamp(18px,6vw,30px)':v>=128?';--fs:clamp(22px,7.5vw,38px)':''}`;
+    el.firstChild.textContent=v;
+  }
+  for(const [id,el] of els)if(!seen.has(id)){el.remove();els.delete(id)}
+  $('score').textContent=score;$('best').textContent=best;
+  $('undo').disabled=!hist.length;
+}
+function load(s){
+  tiles=(s.tiles||[]).map(t=>({id:nid++,v:t.v,r:t.r,c:t.c}));score=s.score|0;won=!!s.won;keep=!!s.keep;
+}
+function undo(){
+  if(!hist.length)return;flush();hide();
+  load(hist.pop());render();save();
+}
+function reset(){
+  flush();hide();tiles=[];score=0;won=false;keep=false;hist=[];spawn();spawn();render();save();
+}
+function state(){return{tiles:plain(),score,best,won,keep}}
+function save(){try{localStorage.setItem('tidemerge',JSON.stringify(state()))}catch(e){}}
+
+addEventListener('keydown',e=>{
+  const m={ArrowUp:0,ArrowRight:1,ArrowDown:2,ArrowLeft:3,w:0,d:1,s:2,a:3,W:0,D:1,S:2,A:3}[e.key];
+  if(m!==undefined&&!e.metaKey&&!e.ctrlKey){e.preventDefault();move(m)}
+});
+let sx=null,sy=0;
+const bd=$('board');
+bd.addEventListener('pointerdown',e=>{sx=e.clientX;sy=e.clientY});
+bd.addEventListener('pointerup',e=>{
+  if(sx===null)return;const dx=e.clientX-sx,dy=e.clientY-sy;sx=null;
+  if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;
+  move(Math.abs(dx)>Math.abs(dy)?(dx>0?1:3):(dy>0?2:0));
+});
+bd.addEventListener('pointercancel',()=>sx=null);
+bd.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+$('new').onclick=reset;$('undo').onclick=undo;
+
+function start(d){
+  let s=d&&d.tiles?d:null;
+  if(!s)try{s=JSON.parse(localStorage.getItem('tidemerge')||'null')}catch(e){}
+  if(s&&s.tiles&&s.tiles.length){load(s);best=Math.max(s.best|0,score);render();if(!canMove())check()}
+  else{best=s?s.best|0:0;reset()}
+}
+window.claude?.hot?.snapshot?.(()=>state());
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
